@@ -1,0 +1,8 @@
+dalvik.vm.heapgrowthlimit=512m
+dalvik.vm.heapminfree=16m
+dalvik.vm.heapmaxfree=96m
+dalvik.vm.dex2oat-Xmx=1024m
+dalvik.vm.madvise.odexfile.size=268435456
+dalvik.vm.madvise.vdexfile.size=268435456
+ro.lmk.critical_available_threshold=10
+ro.vendor.qti.sys.fw.bg_apps_limit=160

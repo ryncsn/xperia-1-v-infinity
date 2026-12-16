@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Removes Sony's 1096 px UI width clamp (FrameworkRes-Yodo-Overlay.apk sets
+    config_maxUiWidth=1096) so WindowManagerService/DisplayContent honors the
+    native 1644x3840 @ 630 dpi display mode when selected, while keeping stock
+    1096x2560 @ 420 dpi identical by default.
+-->
+<resources>
+    <integer name="config_maxUiWidth">0</integer>
+</resources>

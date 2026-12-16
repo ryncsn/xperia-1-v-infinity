@@ -1,0 +1,19 @@
+# Silence recurring AVC denials at the source (one targeted permission each).
+# Grammar: magiskpolicy statements, braced perm sets, NO trailing semicolons.
+#
+# 1) system_server polls the QTI IServicetracker service (~6 s); it is in the VINTF
+#    manifest but never registered on this build, so `find` keeps failing.
+allow system_server default_android_service service_manager { find }
+# 2) CachedAppOptimizer compaction calls process_madvise(MADV_PAGEOUT); for shared file
+#    mappings (zygote memfds) the kernel requires file_permission(MAY_WRITE), so stock
+#    policy ({ read map } only) denies it (~30x per boot) and compaction is silently skipped.
+allow system_server zygote_tmpfs file { write }
+# 3) Apps (music players, SystemUI, launchers, Google app) read the vendor display refresh prop.
+allow untrusted_app vendor_display_prop file { read open getattr map }
+allow untrusted_app_25 vendor_display_prop file { read open getattr map }
+allow untrusted_app_27 vendor_display_prop file { read open getattr map }
+allow untrusted_app_29 vendor_display_prop file { read open getattr map }
+allow untrusted_app_30 vendor_display_prop file { read open getattr map }
+allow untrusted_app_32 vendor_display_prop file { read open getattr map }
+allow platform_app vendor_display_prop file { read open getattr map }
+allow priv_app vendor_display_prop file { read open getattr map }

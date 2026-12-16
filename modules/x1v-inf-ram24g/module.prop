@@ -1,0 +1,6 @@
+id=x1v-inf-ram24g
+name=Xperia 1 V Infinity 24G
+version=0.1.4
+versionCode=5
+author=silsrc
+description=THP, 6 GB zstd zram, VM/ART/LMK tuning, and compaction off for 24 GB RAM-modded Xperia 1 V (requires >=16 GB RAM).

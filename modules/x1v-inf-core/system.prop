@@ -1,0 +1,9 @@
+ro.boot.verifiedbootstate=green
+ro.boot.veritymode=enforcing
+ro.boot.vbmeta.device_state=locked
+ro.boot.flash.locked=1
+vendor.boot.vbmeta.device_state=locked
+sys.oem_unlock_allowed=0
+af.resampler.quality=7
+dalvik.vm.isa.arm64.variant=cortex-a76
+audio.safemedia.force=false

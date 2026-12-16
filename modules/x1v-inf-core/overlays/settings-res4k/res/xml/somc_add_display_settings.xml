@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Restores Sony's Android 15 Settings -> Display -> Screen resolution menu
+    (1096 x 2560 High resolution / 1644 x 3840 Full resolution) by keeping all
+    stock Display settings customizations and omitting only the trailing
+    <RemovePreference targetKey="screen_resolution" /> directive.
+
+    IMPORTANT: Must be linked with `-I Settings.apk - -allow-reserved-package-id
+    - -package-id 0x7e` so AssetManager2 sets mAppAsLib=false and leaves
+    com.android.settings 0x7f04xxxx custom attribute IDs untouched.
+-->
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:settings="http://schemas.android.com/apk/prv/res/com.android.settings">
+    <com.sonymobile.settings.preference.SwitchPreference
+        android:key="pocket_mode"
+        android:defaultValue="true"
+        settings:dependOnIsValidIntent="true"
+        settings:hasMetaData="true"
+        settings:valueOfSettingsSystem="somc.pocketmode_enabled">
+        <intent
+            android:targetPackage="com.sonymobile.pocketmode2"
+            android:targetClass="com.sonymobile.pocketmode2.PocketModeSwitchPreferenceReceiver" />
+    </com.sonymobile.settings.preference.SwitchPreference>
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="appearance_category"
+        settings:moveTargetKey="text_reading_options" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="appearance_category"
+        settings:moveTargetKey="dark_ui_mode" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="appearance_category"
+        settings:moveTargetKey="lock_display_category" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="touch_category"
+        settings:moveTargetKey="auto_rotate" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="touch_category"
+        settings:moveTargetKey="display_one_handed" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="customize_category"
+        settings:moveTargetKey="night_display" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="customize_category"
+        settings:moveTargetKey="vr_display_pref" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="display_controls_category"
+        settings:moveTargetKey="show_operator_name" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="display_controls_category"
+        settings:moveTargetKey="screensaver" />
+    <com.sonymobile.settings.preference.RemovePreference
+        settings:targetKey="color_category" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="display_controls_category"
+        settings:moveTargetKey="tap_to_wake" />
+    <com.sonymobile.settings.preference.RemovePreference
+        settings:targetKey="tap_to_wake" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="night_display"
+        settings:moveTargetKey="pocket_mode" />
+    <com.sonymobile.settings.preference.MovePreference
+        settings:after="display_controls_category"
+        settings:moveTargetKey="screen_resolution" />
+</PreferenceScreen>
