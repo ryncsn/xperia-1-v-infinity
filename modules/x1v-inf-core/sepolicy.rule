@@ -9,11 +9,6 @@ allow system_server default_android_service service_manager { find }
 #    policy ({ read map } only) denies it (~30x per boot) and compaction is silently skipped.
 allow system_server zygote_tmpfs file { write }
 # 3) Apps (music players, SystemUI, launchers, Google app) read the vendor display refresh prop.
-allow untrusted_app vendor_display_prop file { read open getattr map }
-allow untrusted_app_25 vendor_display_prop file { read open getattr map }
-allow untrusted_app_27 vendor_display_prop file { read open getattr map }
-allow untrusted_app_29 vendor_display_prop file { read open getattr map }
-allow untrusted_app_30 vendor_display_prop file { read open getattr map }
-allow untrusted_app_32 vendor_display_prop file { read open getattr map }
+allow untrusted_app_all vendor_display_prop file { read open getattr map }
 allow platform_app vendor_display_prop file { read open getattr map }
 allow priv_app vendor_display_prop file { read open getattr map }

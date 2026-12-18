@@ -8,29 +8,22 @@
 #   lib64/camera/*.bin                Spectra 780 Chromatix Still + Video deltas (isp/*.delta)
 #   */dataflow.dat                    1f base ISO, 6f|8f/12f/18f MFNR, 10f/20f Night, stock Day HDR
 #   */image_conv_marble.dat           balanced OpenCL YYMarble CP + KK0/KK1 shadow/face masks
-# plus 1 VI Zunda alias slots, regional-safe WCNSS_qcom_cfg.ini (FW debug logs off), and
-# stock-SHA-guarded static audio XMLs and 4K Settings RRO.
+# plus stock-SHA-guarded 1 VI Zunda / AI-AE models & audio mixer/PAL XMLs, in-place
+# WCNSS_qcom_cfg.ini (FW debug logs off) & audio_policy_configuration.xml (24/32-bit
+# deep_buffer), and stock-only 4K RRO overlays (skipped without Sony's 1096 px UI clamp).
 
-_ok=
-for _d in "$(getprop ro.product.vendor.device)" "$(getprop ro.product.odm.device)" "$(getprop ro.product.device)"; do
-	case "$_d" in XQ-DQ*|pdx234|SO-51D|SOG10|A301SO) _ok=1 ;; esac
-done
-[ -n "$_ok" ] || abort "! Unsupported device ($(getprop ro.product.device)); x1v-inf-core is only for Sony Xperia 1 V."
+case "$(getprop ro.product.vendor.device) $(getprop ro.product.odm.device) $(getprop ro.product.device) $(getprop ro.vendor.ltalabel.model)" in
+	*XQ-DQ*|*pdx234*|*SO-51D*|*SOG10*|*A301SO*) ;;
+	*) abort "! Unsupported device ($(getprop ro.product.device)); x1v-inf-core is only for Sony Xperia 1 V." ;;
+esac
 
 SV="$MODPATH/system/vendor"
-
-# 1 VI Zunda: populate the 20 alias slots from file_zunda_00.dat.
-for _i in 01 03 05 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23; do
-	cp "$SV/camera/file_zunda_00.dat" "$SV/camera/file_zunda_$_i.dat" ||
-		abort "! Failed copying file_zunda_$_i.dat (check free space on /data)."
-done
-ui_print "- Installed Xperia 1 VI Zunda (00..23) + Aerial AI-AE models."
 
 # Read real stock /vendor through a temporary non-recursive bind mount, which drops the
 # child bind mounts of an older installed version of this module during upgrades.
 V=/vendor
 MNT="${TMPDIR:-/dev}/x1v_vendor_$$"
-if mkdir -p "$MNT" && mount -o bind /vendor "$MNT" && [ -r "$MNT/build.prop" ]; then
+if ! grep -q ' /vendor overlay' /proc/mounts && mkdir -p "$MNT" && mount -o bind /vendor "$MNT" && [ -r "$MNT/build.prop" ]; then
 	V="$MNT"
 else
 	umount "$MNT"; rmdir "$MNT"; MNT=
@@ -38,6 +31,27 @@ fi 2>/dev/null
 
 sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 drop() { rm -f "$1"; rmdir -p "${1%/*}" 2>/dev/null; return 0; }
+stock_is() { [ "$(sha "$V/$1")" = "$2" ] || { [ -z "$MNT" ] && cmp -s "$V/$1" "$SV/$1"; }; }
+
+# --- 1 VI Zunda (00..23) + Aerial AI-AE: keep only on matching stock 67.2.A.3.178 models.
+if stock_is camera/file_zunda_00.dat 0e084da53d8b4e36941fdf441ed54e2b36ae68f8d6021cca8b4b2509a7bb2d89 &&
+   stock_is camera/file_zunda_02.dat aec749c790fcc93b773c0870f22d5daf8f98d0e0742bd943926e46092c1d44ca &&
+   stock_is camera/file_zunda_04.dat 63a8fe1fdbf6ffd87c2397a8ba6b91feddc5e2c451b5b9736b441ba4ced92c34 &&
+   stock_is camera/file_zunda_06.dat 7d1e41e03d2a3b628d20cd6d6afe7934123b393c22c9a88cf7e4a20f288c0d24; then
+	for _i in 01 03 05 07 08 09 10 11 12 13 14 15 16 17 18 19 20 21 22 23; do
+		cp "$SV/camera/file_zunda_00.dat" "$SV/camera/file_zunda_$_i.dat" ||
+			abort "! Failed copying file_zunda_$_i.dat (check free space on /data)."
+	done
+	ui_print "- Verified stock Zunda; installed Xperia 1 VI Zunda (00..23)."
+else
+	for _i in 00 02 04 06; do drop "$SV/camera/file_zunda_$_i.dat"; done
+	ui_print "! Stock Zunda models differ from 67.2.A.3.178; skipping 1 VI Zunda."
+fi
+if stock_is camera/file_autoexposure.dat 03e3a6d9a13aa6df5805c81b33722929d72eebe45d92a2a6318fd69c5d44670d; then
+	ui_print "- Verified stock AI-AE; installed Xperia 1 VI Aerial AI-AE model."
+else
+	drop "$SV/camera/file_autoexposure.dat"; ui_print "! Stock file_autoexposure.dat differs from 67.2.A.3.178; skipping 1 VI AI-AE."
+fi
 
 # le32 N... -> little-endian u32 words as printf octal escapes.
 le32() {
@@ -124,16 +138,16 @@ D09=$(le32 0x08551496 0x08a71496 0x085514e8 0x095514e8 0x085515e8 0x095515e8 0x0
 # --- Spectra 780 Chromatix ISP (tools/patch_{chromatix,imx888,imx563}.py deltas)
 patch_vendor lib64/camera/com.sony.tuned.camino_imx650.bin \
 	6b2fda7caf8ffed4c5819f344470dc4821f460ac57eafa6aa3d8cf1c7b0d2480 \
-	5829802f8c8b5a24b8bbc41a77e77a40b211c66ef08485ff8c37f93bacb0691b \
-	"camino_imx650.bin (Telephoto IMX650 ISP tuning)" < "$MODPATH/isp/camino_imx650.delta"
+	60cc6bf7adfa698b7c8d83f41eef2f2079271bb2a181251aa4e71e3601b04fb2 \
+	"camino_imx650.bin (Telephoto IMX650 ISP + Still LTM201 HDR tuning)" < "$MODPATH/isp/camino_imx650.delta"
 patch_vendor lib64/camera/com.sony.tuned.maunakea_imx888.bin \
 	05863768e5b9846227c30e30168a41c05364d2af301a72545dbd915964b7788c \
-	a8107aa7ee04285392ff6f07fd10f0b1e247a23dbe42ee766cebb43711c9b502 \
-	"maunakea_imx888.bin (Main/2x IMX888 ISP tuning)" < "$MODPATH/isp/maunakea_imx888.delta"
+	6b51f675379299325690c246833f6b27c8c388fe5079d7dcc5ee8ef6f6ae1b4f \
+	"maunakea_imx888.bin (Main/2x IMX888 ISP + Still LTM201 HDR tuning)" < "$MODPATH/isp/maunakea_imx888.delta"
 patch_vendor lib64/camera/com.sony.tuned.maunakea_imx563.bin \
 	de2f107179d6f819f6e363ec08f39b1933a52af6ac09ed5d24cd4bd61dfecbd9 \
-	2da877db6c678d2afada4b5ce41cf39f67545c481d4ac9d4a02122e8cd9b2224 \
-	"maunakea_imx563.bin (Ultrawide IMX563 ISP tuning)" < "$MODPATH/isp/maunakea_imx563.delta"
+	3a627fa7ef558d949a668f1894eb80148a282d2384aaf7b70436e98539b3bc66 \
+	"maunakea_imx563.bin (Ultrawide IMX563 ISP + Still LTM201 HDR tuning)" < "$MODPATH/isp/maunakea_imx563.delta"
 rm -rf "$MODPATH/isp"
 
 # --- dataflow.dat: E0/E1/E6 Still/Motion/Zoom MFNR keep 1f (mode 0) at ISO 40..99, then
@@ -171,25 +185,27 @@ marble SEM12BC9 "8 8 7 6 5 3 2" f039901bf09cbba3e193e53d48d2f9f7c9179af2a5b46af9
 # --- WCNSS_qcom_cfg.ini: disable WLAN firmware debug logging, keeping every regional SKU's
 #     regulatory / 6 GHz settings (patched in place, never replaced).
 W=etc/wifi/kiwi_v2/WCNSS_qcom_cfg.ini
+K='wlanLoggingEnable|gMulticastHostFwMsgs|gEnablefwlog|gFwDebugLogLevel'
 mkdir -p "$SV/${W%/*}"
-sed -E 's/^[ 	]*(wlanLoggingEnable|gMulticastHostFwMsgs|gEnablefwlog|gFwDebugLogLevel)[ 	]*=.*/\1=0/' \
+sed -E "s/^[ 	]*($K)[ 	]*=.*/\\1=0/" \
 	"$V/$W" > "$SV/$W" 2>/dev/null
 if [ ! -s "$SV/$W" ] || [ "$(wc -l < "$V/$W")" != "$(wc -l < "$SV/$W")" ]; then
 	drop "$SV/$W"
 	ui_print "! Skipping Wi-Fi log patch: $W unreadable or verify failed."
-elif [ -n "$MNT" ] && cmp -s "$V/$W" "$SV/$W"; then
-	drop "$SV/$W"
-	ui_print "- Wi-Fi firmware logging already disabled in stock."
+elif cmp -s "$V/$W" "$SV/$W"; then
+	if [ -z "$MNT" ] && grep -qE "^[ 	]*($K)=0\$" "$SV/$W"; then
+		ui_print "- Preserved patched $W (WLAN firmware debug logging off)."
+	else
+		drop "$SV/$W"
+		ui_print "- Wi-Fi firmware logging already disabled in stock."
+	fi
 else
 	ui_print "- Patched $W (WLAN firmware debug logging off; regional settings kept)."
 fi
 
-# --- Static audio XMLs: keep only on the exact stock firmware they derive from (or when an
-#     identical copy of our overlay is what /vendor shows because the bind mount was unavailable).
-stock_is() { [ "$(sha "$V/$1")" = "$2" ] || { [ -z "$MNT" ] && cmp -s "$V/$1" "$SV/$1"; }; }
+# --- Static audio mixer/PAL XMLs (same 67.2.A.3.178 stock files on stock Sony & LineageOS).
 MP=etc/audio/sku_kalama/mixer_paths_kalama_qrd.xml
 RM=etc/audio/sku_kalama/resourcemanager_kalama_qrd.xml
-AP=etc/audio/sku_kalama_qssi/audio_policy_configuration.xml
 # mixer_paths + resourcemanager are a pair (hifi_filter=true relies on our
 # headphones-hifi-filter path without RX_FIR Filter=ON): keep or drop together.
 if stock_is $MP 48122ec3d2d5c0ebe7ca4b6961d6778203155fc39bdf4257853f636cefe6e885 &&
@@ -199,11 +215,38 @@ else
 	drop "$SV/$MP"; drop "$SV/$RM"
 	ui_print "! Stock mixer_paths/resourcemanager differ from 67.2.A.3.178; skipping wired Hi-Fi tuning."
 fi
-if stock_is $AP b07ca4520a8fd4f86a1e48c8ea97bb43c971356c22aa042aac524047e814234a; then
-	ui_print "- Verified stock audio policy; enabled 24/32-bit deep_buffer output."
-else
-	drop "$SV/$AP"
-	ui_print "! Stock audio_policy_configuration.xml differs from 67.2.A.3.178; skipping deep_buffer tweak."
+
+# --- audio_policy_configuration.xml: uncomment 24/32-bit PCM in deep_buffer in place, keeping
+#     each ROM's own path and BT/VoIP/spatializer routes (stock Sony: sku_kalama_qssi/,
+#     LineageOS 22-23: etc/audio/, LineageOS 24: etc/).
+AP=
+for _p in etc/audio/sku_kalama_qssi/audio_policy_configuration.xml \
+          etc/audio/audio_policy_configuration.xml \
+          etc/audio_policy_configuration.xml; do
+	[ -r "$V/$_p" ] && grep -q 'name="deep_buffer"' "$V/$_p" && { AP=$_p; break; }
+done
+if [ -n "$AP" ]; then
+	mkdir -p "$SV/${AP%/*}"
+	awk '
+		/<mixPort[^>]*name="deep_buffer"/ { db=1 } /<\/mixPort>/ { db=0 }
+		db && /^[ 	]*<!--[ 	]*$/ { c=1; o=$0; b=""; next }
+		c && /^[ 	]*-->[ 	]*$/ {
+			if (b ~ /PCM_8_24_BIT/ && b ~ /PCM_32_BIT/) { printf "%s", b; u++ }
+			else printf "%s\n%s%s\n", o, b, $0
+			c=0; next
+		}
+		c { b = b $0 "\n"; next }
+		/<!--/ { ic=1 } db && !ic && /PCM_8_24_BIT/ { e=1 } /-->/ { ic=0 }
+		{ print } END { if (c) printf "%s\n%s", o, b; exit (u==1 ? 0 : e ? 2 : 3) }
+	' "$V/$AP" > "$SV/$AP" 2>/dev/null
+	case $? in
+		0) [ -s "$SV/$AP" ] && [ $(( $(wc -l < "$V/$AP") - $(wc -l < "$SV/$AP") )) -eq 2 ] &&
+			ui_print "- Patched $AP (enabled 24/32-bit deep_buffer output)." ||
+			{ drop "$SV/$AP"; ui_print "! Skipping deep_buffer tweak: verify failed for $AP."; } ;;
+		2) [ -z "$MNT" ] && [ -s "$SV/$AP" ] && ui_print "- Preserved patched $AP (24/32-bit deep_buffer output)." ||
+			{ drop "$SV/$AP"; ui_print "- 24/32-bit deep_buffer already enabled in $AP."; } ;;
+		*) drop "$SV/$AP"; ui_print "! Skipping deep_buffer tweak: no 24/32-bit block in $AP." ;;
+	esac
 fi
 
 if [ -n "$MNT" ]; then
@@ -211,25 +254,34 @@ if [ -n "$MNT" ]; then
 	rmdir "$MNT" 2>/dev/null
 fi
 
-# --- 4K Settings RRO embeds 6 com.android.settings private attr IDs (0x7f04xxxx); install it
-#     only if Settings.apk's somc_add_display_settings.xml has the exact same resource map.
-#     (X1VInf4kFrameworkOverlay.apk matches config_maxUiWidth by name and always applies.)
+# --- Native 4K RRO overlays: only needed on stock Sony ROMs where FrameworkRes-Yodo-Overlay
+#     clamps config_maxUiWidth=1096. LineageOS/AOSP already exposes native 4K without it.
+#     The Settings RRO also embeds 6 com.android.settings private attr IDs (0x7f04xxxx), so
+#     install it only if Settings.apk's somc_add_display_settings.xml has the exact map.
+OV="$MODPATH/system/product/overlay"
 RMAP=210001012f000101e8010101ed0101012e00047fad01047f8002047fee03047fae05047f5e06047f
-case "$(unzip -p /system_ext/priv-app/Settings/Settings.apk res/xml/somc_add_display_settings.xml 2>/dev/null |
-	od -v -An -tx1 | tr -d ' \t\r\n')" in
-	*"$RMAP"*) ui_print "- Enabled native 4K (1644x3840) UI + Settings -> Display -> Screen resolution." ;;
-	*)
-		rm -f "$MODPATH/system/product/overlay/X1VInf4kSettingsOverlay.apk"
-		ui_print "! Settings.apk layout differs; skipping Screen resolution menu (framework 4K unlock stays)."
-		;;
-esac
+_od=od; [ -x /system/bin/od ] && _od=/system/bin/od
+if [ -f /product/overlay/FrameworkRes-Yodo-Overlay.apk ]; then
+	case "$(unzip -p /system_ext/priv-app/Settings/Settings.apk res/xml/somc_add_display_settings.xml 2>/dev/null |
+		"$_od" -v -An -tx1 | tr -d ' \t\r\n')" in
+		*"$RMAP"*) ui_print "- Enabled native 4K (1644x3840) UI + Settings -> Display -> Screen resolution." ;;
+		*) drop "$OV/X1VInf4kSettingsOverlay.apk"; ui_print "! Settings.apk layout differs; skipping Screen resolution menu (framework 4K unlock stays)." ;;
+	esac
+else
+	drop "$OV/X1VInf4kFrameworkOverlay.apk"; drop "$OV/X1VInf4kSettingsOverlay.apk"
+	ui_print "- No Sony 1096 px UI clamp detected; keeping ROM's native display resolution."
+fi
 
 # Magisk applies set_default_perm before customize.sh, so label all bundled and generated
 # overlays with their exact stock contexts.
-set_perm_recursive "$SV" 0 0 0755 0644 u:object_r:vendor_file:s0
-[ -d "$SV/etc" ] && set_perm_recursive "$SV/etc" 0 0 0755 0644 u:object_r:vendor_configs_file:s0
-set_perm_recursive "$MODPATH/system/product/overlay" 0 0 0755 0644 u:object_r:system_file:s0
+if [ -d "$SV" ]; then
+	set_perm_recursive "$SV" 0 0 0755 0644 u:object_r:vendor_file:s0
+	[ -d "$SV/etc" ] && set_perm_recursive "$SV/etc" 0 0 0755 0644 u:object_r:vendor_configs_file:s0
+fi
+[ -d "$OV" ] && set_perm_recursive "$OV" 0 0 0755 0644 u:object_r:system_file:s0
 
 ui_print "- Camera app capability caches refresh automatically on first unlock after reboot."
-ui_print "- Note: enable Zygisk for stock Photography Pro 48mm (2x) zoom."
-ui_print "- Note: 4K stays off by default; toggle in Settings -> Display -> Screen resolution."
+ui_print "- Note: enable Zygisk for stock Photography Pro 48mm (2x) zoom (if installed)."
+if [ -f "$OV/X1VInf4kFrameworkOverlay.apk" ]; then
+	ui_print "- Note: 4K stays off by default; toggle in Settings -> Display -> Screen resolution."
+fi

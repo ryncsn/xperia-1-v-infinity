@@ -23,6 +23,28 @@ EXCLUDE_TOP_DIRS = {"jni", "overlays", "__pycache__", ".git"}
 EXCLUDE_NAMES = {".gitignore", ".gitattributes", ".DS_Store", "AGENTS.md", "README.md"}
 FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 
+# Official Magisk module_installer.sh & updater-script; required by Magisk <= v28.1
+# and custom recoveries, safely ignored (-x 'META-INF/*') by Magisk v29+/KernelSU/APatch.
+META_UPDATE_BINARY = b"""#!/sbin/sh
+umask 022
+ui_print() { echo "$1"; }
+require_new_magisk() {
+  ui_print "*******************************"
+  ui_print " Please install Magisk v20.4+! "
+  ui_print "*******************************"
+  exit 1
+}
+OUTFD=$2
+ZIPFILE=$3
+mount /data 2>/dev/null
+[ -f /data/adb/magisk/util_functions.sh ] || require_new_magisk
+. /data/adb/magisk/util_functions.sh
+[ $MAGISK_VER_CODE -lt 20400 ] && require_new_magisk
+install_module
+exit 0
+"""
+META_UPDATER_SCRIPT = b"#MAGISK\n"
+
 
 def parse_module_prop(prop_path: Path) -> dict:
     props = {}
@@ -129,6 +151,9 @@ def verify_module(mod_dir: Path) -> dict:
                 raise SystemExit(f"ERROR: {p} does not export zygisk_module_entry")
             if "__cxa_guard_" in syms:
                 raise SystemExit(f"ERROR: {p} has undefined __cxa_guard_* symbol")
+            raw_so = p.read_bytes()
+            if mod_dir.name == "x1v-inf-core" and b"com.sonymobile.photopro\x00" not in raw_so:
+                raise SystemExit(f"ERROR: {p} missing com.sonymobile.photopro target string")
         # 5. Static RRO overlay APK check
         elif rel.startswith("system/product/overlay/") and p.suffix == ".apk":
             raw = p.read_bytes()
@@ -185,13 +210,17 @@ def package_module(mod_dir: Path, out_dir: Path, allow_dirty: bool = False) -> P
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         zf.comment = (f"{sha}-dirty" if dirty else sha).encode("ascii")
-        for p in payload:
-            rel = p.relative_to(mod_dir).as_posix()
+        entries = {
+            p.relative_to(mod_dir).as_posix(): (p.read_bytes(), 0o755 if (p.suffix == ".sh" or os.access(p, os.X_OK)) else 0o644)
+            for p in payload
+        }
+        entries.setdefault("META-INF/com/google/android/update-binary", (META_UPDATE_BINARY, 0o755))
+        entries.setdefault("META-INF/com/google/android/updater-script", (META_UPDATER_SCRIPT, 0o644))
+        for rel, (data, mode) in entries.items():
             zi = zipfile.ZipInfo(rel, date_time=FIXED_ZIP_TIME)
             zi.compress_type = zipfile.ZIP_DEFLATED
-            mode = 0o755 if (p.suffix == ".sh" or os.access(p, os.X_OK)) else 0o644
             zi.external_attr = (stat.S_IFREG | mode) << 16
-            zf.writestr(zi, p.read_bytes())
+            zf.writestr(zi, data)
 
     # Integrity test
     with zipfile.ZipFile(zip_path, "r") as zf:

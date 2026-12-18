@@ -2,6 +2,15 @@
 [ "$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)" -ge 16777216 ] 2>/dev/null || exit 0
 
 w() { [ -f "$1" ] && echo "$2" > "$1"; }
+# Pre-configure zram0 at late_start (after gki.modprobe, before LineageOS's boot_completed
+# swapon_all /vendor/etc/fstab.zram); no-op if already sized.
+if [ "$(cat /sys/block/zram0/disksize 2>/dev/null)" = 0 ]; then
+	w /sys/block/zram0/use_dedup 1
+	grep -qw zstd /sys/block/zram0/comp_algorithm 2>/dev/null && w /sys/block/zram0/comp_algorithm zstd
+	w /sys/kernel/slab/zs_handle/store_user 0
+	w /sys/kernel/slab/zspage/store_user 0
+fi
+
 # Re-assert 24 GB THP/VM knobs and keep ActivityManager compaction off, 10 s and 35 s after
 # boot_completed (5 s after x1v-inf-core; zero overlap with it), then exit.
 apply_24g_knobs() {

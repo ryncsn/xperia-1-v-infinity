@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # Early THP & VM setup before zygote/system_server allocate memory, so early allocations
-# can use 2 MB pages directly (zram stays in init.kernel.post_boot.sh to avoid EBUSY races).
+# can use 2 MB pages directly (zram is set up later by post_boot.sh / service.sh, avoiding EBUSY).
 [ "$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)" -ge 16777216 ] 2>/dev/null || exit 0
 
 w() { [ -f "$1" ] && echo "$2" > "$1"; }

@@ -14,7 +14,7 @@ import struct
 from patch_chromatix import ChromatixV3, check, run_cli
 
 EXPECTED_STOCK_SHA256 = "05863768e5b9846227c30e30168a41c05364d2af301a72545dbd915964b7788c"
-EXPECTED_PATCHED_SHA256 = "a8107aa7ee04285392ff6f07fd10f0b1e247a23dbe42ee766cebb43711c9b502"
+EXPECTED_PATCHED_SHA256 = "6b51f675379299325690c246833f6b27c8c388fe5079d7dcc5ee8ef6f6ae1b4f"
 
 BPC_RULES = {
     0x07D379: 0.85,  # 1x ISO 800 / 2x ISO 400 (handheld <2s only)
@@ -111,6 +111,10 @@ def patch_imx888(stock_bytes: bytes) -> tuple[bytes, dict]:
     c.set_floats(0x123181, 4, [24.0])
     stats["mf12_sw"] = 2
 
+    # ltm20_ipe_v2: Still-only natural HDR (zero Preview / Video overlap)
+    ltm_regs, ltm_tids = c.apply_still_ltm20_hdr(sh_night=520.0, sh_day=480.0)
+    stats["ltm20_hdr"] = (len(ltm_regs), ltm_tids)
+
     vid_touched, vid_no_prev, vid_stats = c.apply_pure_video_tuning(bpc_hi_sc=0.80)
     stats.update(vid_stats)
 
@@ -121,6 +125,7 @@ def patch_imx888(stock_bytes: bytes) -> tuple[bytes, dict]:
         | {0xB43ED, 0x123181}
         | set(TF22_RULES)
         | set(ASF35_RULES)
+        | ltm_regs
     )
     out = c.finalize_and_verify(still_touched, vid_touched, vid_no_prev, set(ASF35_RULES))
     return out, stats

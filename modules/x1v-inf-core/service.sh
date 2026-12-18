@@ -70,6 +70,7 @@ if [ ! -f "$STAMP" ]; then
 		wait_prop sys.boot_completed 1 360 && wait_prop sys.user.0.ce_available true 360 || exit 0
 		sleep 1
 		for _pkg in com.sonymobile.photopro jp.co.sony.mc.videopro com.sonymobile.cinemapro; do
+			[ -d "/data/user/0/$_pkg" ] || continue
 			am force-stop "$_pkg"
 			rm -f /data/user/*/"$_pkg"/shared_prefs/"$_pkg".supported_values.*.xml
 		done

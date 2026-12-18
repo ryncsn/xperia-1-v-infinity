@@ -13,12 +13,13 @@ Usage:
 
 import argparse
 import hashlib
+import math
 import struct
 import zlib
 from pathlib import Path
 
 EXPECTED_STOCK_SHA256 = "6b2fda7caf8ffed4c5819f344470dc4821f460ac57eafa6aa3d8cf1c7b0d2480"
-EXPECTED_PATCHED_SHA256 = "5829802f8c8b5a24b8bbc41a77e77a40b211c66ef08485ff8c37f93bacb0691b"
+EXPECTED_PATCHED_SHA256 = "60cc6bf7adfa698b7c8d83f41eef2f2079271bb2a181251aa4e71e3601b04fb2"
 
 ISP_FINAL_CFG = {
     "bpcabf_mfnr": {100.0: 0.62, 200.0: 0.68, 400.0: 0.65, 800.0: 0.68, 1600.0: 0.72, 3200.0: 0.78, 6400.0: 0.85},
@@ -60,6 +61,25 @@ ISP_FINAL_CFG = {
 def check(cond: bool, msg: str) -> None:
     if not cond:
         raise RuntimeError(msg)
+
+
+def _make_ltm_curve(sh_end: int, sh_peak: float, black_ratio: float, tau: float, ramp_pow: float,
+                    hi_start: int, hi_max: float, hi_pow: float) -> list[float]:
+    """Build a black-anchored convex Spectra 780 LTM201 scale[0..64] curve inside 10-bit signed DMI bounds ([-2040, +2040])."""
+    check(0 < sh_end < hi_start < 64 and sh_peak <= 2040.0 and hi_max <= 2040.0, "Invalid LTM201 curve bounds")
+    c = [0.0] * 65
+    for i in range(sh_end):
+        t = i / float(sh_end)
+        ramp = black_ratio + (1.0 - black_ratio) * (1.0 - math.exp(-((i / tau) ** ramp_pow)))
+        c[i] = max(1.0, min(2040.0, round(sh_peak * ramp * ((1.0 - t) ** 2.0), 1)))
+    span = 63 - (hi_start - 1)
+    for i in range(hi_start, 65):
+        u = min(1.0, (i - (hi_start - 1)) / float(span))
+        c[i] = min(-1.0, max(-2040.0, round(-hi_max * (u ** hi_pow), 1)))
+    check(all(0.0 < v <= 2040.0 for v in c[:sh_end]), "LTM201 shadow zone invalid")
+    check(all(v == 0.0 for v in c[sh_end:hi_start]), "LTM201 midtone dead-zone invalid")
+    check(all(-2040.0 <= v < 0.0 for v in c[hi_start:]), "LTM201 highlight zone invalid")
+    return c
 
 
 class ChromatixV3:
@@ -307,15 +327,81 @@ class ChromatixV3:
 
         return touched, pure_no_preview, vstats
 
+    def apply_still_ltm20_hdr(self, sh_night: float, sh_day: float) -> tuple[set, int]:
+        """Enable Still-only Spectra 780 LTM201 natural HDR (zero Preview / normal-Video overlap).
+
+        Expands Still-only (L2 in {-1, 1}) cvar 1004 trigger ranges ([0,0]->[0,2], [1,1]->[3,3],
+        [2,2]->[4,4]) while keeping all record IDs and the shared Preview/Video cvar 1004=1..2
+        region untouched, then writes a black-anchored SNR-matched shadow lift (ltm_scale[0] > 0
+        for ltm201setting's dark_boost/bright_suppress scanner) + convex highlight roll-off with
+        LCE off (lce_strength=0) and balanced multi-scale pyramid weights (72, 128, 128) — keeping
+        fine DC4/DC16 local micro-contrast while cutting coarse DC64 macro halo 3.7x vs stock
+        (face_ltm=128 untouched) — into the 4 Still-only cvar 1004=0 regions.
+        """
+        still_tids, nonstill_tids = set(), set()
+        night_regs, day_regs, shared_regs = set(), set(), set()
+        for _, mid, doff, dsz in self.mods.get("ltm20_ipe_v2", []):
+            if dsz < 16:
+                continue
+            sig = self.mode_sig(mid)
+            l2 = ([h for l, h, _ in sig if l == 2] or [-1])[0]
+            u = struct.unpack_from(f"<{dsz // 4}I", self.orig, self.off1 + doff)
+            if self._extract_cvars(u) != (3, 1008, 1004, 0):
+                continue
+
+            def walk(cnt: int, tid: int, depth: int, c1004: float | None = None) -> None:
+                d = self.leaf(tid)
+                if depth == 2:
+                    (still_tids if l2 in (-1, 1) else nonstill_tids).add(tid)
+                for i in range(cnt):
+                    s, e, sc, sid, rc, rid = struct.unpack_from("<ffIIII", d, i * 24)
+                    nc = s if depth == 2 else c1004
+                    if sc > 0:
+                        walk(sc, sid, depth + 1, nc)
+                    if rc > 0:
+                        r_doff = self.recs[rid][2]
+                        if nc == 0.0:
+                            (night_regs if s <= 15001.0 else day_regs).add(r_doff)
+                        else:
+                            shared_regs.add(r_doff)
+
+            walk(u[-2], u[-1], 0)
+
+        check(still_tids and still_tids.isdisjoint(nonstill_tids), "LTM201 Still/non-Still cvar 1004 trigger overlap")
+        check(len(night_regs) == 2 and len(day_regs) == 2 and len(shared_regs) == 1,
+              f"Unexpected LTM201 regions: night={len(night_regs)} day={len(day_regs)} shared={len(shared_regs)}")
+        check((night_regs | day_regs).isdisjoint(shared_regs), "LTM201 Still/shared region overlap")
+
+        for tid in sorted(still_tids):
+            _, _, tdoff, tdsz, _ = self.recs[tid]
+            check(tdsz == 72, f"Unexpected LTM201 cvar 1004 table size {tdsz}")
+            orig_se = [struct.unpack_from("<ff", self.orig, self.off1 + tdoff + i * 24) for i in range(3)]
+            check(orig_se == [(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)], f"Unexpected LTM201 cvar 1004 bounds at {hex(tdoff)}")
+            for i, pair in enumerate(((0.0, 2.0), (3.0, 3.0), (4.0, 4.0))):
+                self.set_floats(tdoff, i * 24, pair)
+
+        c_night = _make_ltm_curve(20, sh_night, 0.01, 4.8, 2.2, 32, 1750.0, 2.2)
+        c_day = _make_ltm_curve(20, sh_day, 0.01, 4.4, 2.2, 40, 1350.0, 2.3)
+        for regs, curve in ((night_regs, c_night), (day_regs, c_day)):
+            for doff in sorted(regs):
+                check(struct.unpack_from("<f", self.orig, self.off1 + doff + 107 * 4)[0] == 128.0,
+                      f"Unexpected LTM201 face_ltm at {hex(doff)}")
+                self.set_floats(doff, 0, curve)
+                self.set_floats(doff, 65 * 4, (0.0,) * 34)
+                # f[100..106]: ltm_strength, dark_boost, bright_suppress, lce_strength, blend_weight[0..2]
+                self.set_floats(doff, 100 * 4, (1.0, 1.0, 1.0, 0.0, 72.0, 128.0, 128.0))
+
+        return night_regs | day_regs, len(still_tids)
+
     def verify_no_preview_overlap(self, touched: set) -> None:
         for mod in ("bpcabf41_bps_v2", "bpcabf41_ife_v2", "anr14_ipe_v2", "hnr11_ipe_v2",
-                    "tf22_ipe_v2", "asf35_ipe_v2", "mf12_sw_v2"):
+                    "tf22_ipe_v2", "asf35_ipe_v2", "mf12_sw_v2", "ltm20_ipe_v2"):
             for _, mid, doff, dsz in self.mods.get(mod, []):
                 if dsz < 16:
                     continue
                 sig = self.mode_sig(mid)
                 l2 = ([h for l, h, _ in sig if l == 2] or [-1])[0]
-                if l2 in (1, 2):
+                if l2 in (1, 2) or (mod == "ltm20_ipe_v2" and l2 == -1):
                     continue
                 u = struct.unpack_from(f"<{dsz // 4}I", self.orig, self.off1 + doff)
                 cvars = self._extract_cvars(u)
@@ -441,7 +527,7 @@ def apply_cfg(stock_bytes: bytes, cfg: dict) -> tuple[bytes, dict]:
             esc = cfg[key].get(iso)
             if esc is not None:
                 vals = struct.unpack_from("<33f", c.orig, c.off1 + doff + 0x1F0)
-                flat_thresh = max(vals[2], min(vals[2:13]))
+                flat_thresh = vals[2]
                 if iso >= 1600.0:
                     flat_thresh = max(flat_thresh, 16.0)
                 c.scale_hnr_edge_only(doff, flat_thresh, esc)
@@ -499,12 +585,16 @@ def apply_cfg(stock_bytes: bytes, cfg: dict) -> tuple[bytes, dict]:
     c.set_floats(0x13B181, 4, [24.0])
     stats["mf12_sw"] = 2
 
+    # 5c. ltm20_ipe_v2 (Still-only natural HDR; zero Preview / normal-Video overlap)
+    ltm_regs, ltm_tids = c.apply_still_ltm20_hdr(sh_night=420.0, sh_day=400.0)
+    stats["ltm20_hdr"] = (len(ltm_regs), ltm_tids)
+
     # 6. Video (L2=2)
     vid_touched, vid_no_prev, vid_stats = c.apply_pure_video_tuning(bpc_hi_sc=0.80)
     stats.update(vid_stats)
 
     still_asf = {0x07BD89, 0x07CE91, 0x07DF99, 0x07F191, 0x080299, 0x0813A1}
-    still_touched = set(bpc_scales) | seen_anr | seen_hnr | seen_tf22 | still_asf | {0xC66DD, 0x13B181}
+    still_touched = set(bpc_scales) | seen_anr | seen_hnr | seen_tf22 | still_asf | {0xC66DD, 0x13B181} | ltm_regs
     out = c.finalize_and_verify(still_touched, vid_touched, vid_no_prev, still_asf)
     return out, stats
 
