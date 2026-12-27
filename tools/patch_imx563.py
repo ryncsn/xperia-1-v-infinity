@@ -14,7 +14,7 @@ import struct
 from patch_chromatix import ChromatixV3, check, run_cli
 
 EXPECTED_STOCK_SHA256 = "de2f107179d6f819f6e363ec08f39b1933a52af6ac09ed5d24cd4bd61dfecbd9"
-EXPECTED_PATCHED_SHA256 = "3a627fa7ef558d949a668f1894eb80148a282d2384aaf7b70436e98539b3bc66"
+EXPECTED_PATCHED_SHA256 = "06d7d2b0a53e052af9a7e7c5579651bb41655ac2064b59da2e3fd0c6dc15f4c9"
 
 BPC_RULES = {
     0x080821: 0.85,  # ISO 400 (handheld <2s only)
@@ -38,6 +38,9 @@ ANR_RULES = {
 
 # Edge-only multiplicative hnr11 scaling: (flat_thresh, edge_sc)
 HNR_RULES = {
+    0x099EE5: (56.0, 1.18),  # Single ISO 64
+    0x09A3B5: (24.0, 1.25),  # Single ISO 100
+    0x09A885: (24.0, 1.28),  # Single ISO 200
     0x09AD55: (32.0, 1.22),  # Single/L1=2 ISO 400
     0x09B225: (24.0, 1.25),  # Single/L1=2 ISO 800
     0x09B6F5: (16.0, 1.25),  # Single ISO 1600
@@ -108,6 +111,11 @@ def patch_imx563(stock_bytes: bytes) -> tuple[bytes, dict]:
     # ltm20_ipe_v2: Still-only natural HDR (zero Preview / Video overlap)
     ltm_regs, ltm_tids = c.apply_still_ltm20_hdr(sh_night=420.0, sh_day=400.0)
     stats["ltm20_hdr"] = (len(ltm_regs), ltm_tids)
+
+    # demosaic36 + 1 VII hardware CAC23 (global Bayer/IPE calibration)
+    c.apply_demosaic36_sharp(0x000B06)
+    c.enable_cac23(0x2E4B8D, 0x01723E)
+    stats["demosaic36"], stats["cac23"] = 1, 1
 
     vid_touched, vid_no_prev, vid_stats = c.apply_pure_video_tuning(bpc_hi_sc=0.80, bpc_flat_sc=0.68)
     stats.update(vid_stats)

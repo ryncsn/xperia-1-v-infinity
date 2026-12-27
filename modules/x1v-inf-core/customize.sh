@@ -3,14 +3,14 @@
 # own stock /vendor copy, gated by its exact 67.2.A.3.178 stock SHA-256 and verified by
 # the exact patched SHA-256 (anything else is skipped, keeping stock):
 #   camera/supported.dat              IMX888 48mm 2x HybridZoom + 2x normal still ISO 3200
-#   SEM52BC0/exposure_ctrl.dat        2x HybridZoom normal Auto-AE AGC cap ISO 1600 -> 3200
-#   */exposure_ctrl_diagram.dat       1 VI's 15 OIS AE diagrams (1/25 s & 1/24 s floor + ramp)
+#   */exposure_ctrl.dat               1 VII Auto-HDR targets + 4-5 EV/+1 EV brackets (+ 2x ISO 3200 on Main)
+#   */exposure_ctrl_diagram.dat       1 VI OIS/AE diagrams (1/25 s & 1/24 s floor + ramp, Main/Tele/UW)
 #   lib64/camera/*.bin                Spectra 780 Chromatix Still + Video deltas (isp/*.delta)
 #   */dataflow.dat                    1f base ISO, 6f|8f/12f/18f MFNR, 10f/20f Night, stock Day HDR
-#   */image_conv_marble.dat           balanced OpenCL YYMarble CP + KK0/KK1 shadow/face masks
-# plus stock-SHA-guarded 1 VI Zunda / AI-AE models & audio mixer/PAL XMLs, in-place
+#   */image_conv_marble.dat           highlight-safe asymmetric OpenCL YYMarble CP + KK0/KK1 shadow/face masks
+# plus stock-SHA-guarded 1 VI/1 VII Zunda SR models & audio mixer/PAL XMLs, in-place
 # WCNSS_qcom_cfg.ini (FW debug logs off) & audio_policy_configuration.xml (24/32-bit
-# deep_buffer), and stock-only 4K RRO overlays (skipped without Sony's 1096 px UI clamp).
+# deep_buffer + 384 kHz wired sink profiles), and stock-only 4K RRO overlays.
 
 case "$(getprop ro.product.vendor.device) $(getprop ro.product.odm.device) $(getprop ro.product.device) $(getprop ro.vendor.ltalabel.model)" in
 	*XQ-DQ*|*pdx234*|*SO-51D*|*SOG10*|*A301SO*) ;;
@@ -31,9 +31,10 @@ fi 2>/dev/null
 
 sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
 drop() { rm -f "$1"; rmdir -p "${1%/*}" 2>/dev/null; return 0; }
-stock_is() { [ "$(sha "$V/$1")" = "$2" ] || { [ -z "$MNT" ] && cmp -s "$V/$1" "$SV/$1"; }; }
+OLD="/data/adb/modules/x1v-inf-core/system/vendor"
+stock_is() { [ "$(sha "$V/$1")" = "$2" ] || { [ -z "$MNT" ] && { cmp -s "$V/$1" "$SV/$1" || { [ -f "$OLD/$1" ] && cmp -s "$V/$1" "$OLD/$1"; }; }; }; }
 
-# --- 1 VI Zunda (00..23) + Aerial AI-AE: keep only on matching stock 67.2.A.3.178 models.
+# --- 1 VI / 1 VII Zunda AI Super-Res (00..23): keep only on matching stock 67.2.A.3.178 models.
 if stock_is camera/file_zunda_00.dat 0e084da53d8b4e36941fdf441ed54e2b36ae68f8d6021cca8b4b2509a7bb2d89 &&
    stock_is camera/file_zunda_02.dat aec749c790fcc93b773c0870f22d5daf8f98d0e0742bd943926e46092c1d44ca &&
    stock_is camera/file_zunda_04.dat 63a8fe1fdbf6ffd87c2397a8ba6b91feddc5e2c451b5b9736b441ba4ced92c34 &&
@@ -42,18 +43,18 @@ if stock_is camera/file_zunda_00.dat 0e084da53d8b4e36941fdf441ed54e2b36ae68f8d60
 		cp "$SV/camera/file_zunda_00.dat" "$SV/camera/file_zunda_$_i.dat" ||
 			abort "! Failed copying file_zunda_$_i.dat (check free space on /data)."
 	done
-	ui_print "- Verified stock Zunda; installed Xperia 1 VI Zunda (00..23)."
+	ui_print "- Verified stock Zunda; installed Xperia 1 VI/1 VII Zunda SR (00..23)."
 else
 	for _i in 00 02 04 06; do drop "$SV/camera/file_zunda_$_i.dat"; done
-	ui_print "! Stock Zunda models differ from 67.2.A.3.178; skipping 1 VI Zunda."
-fi
-if stock_is camera/file_autoexposure.dat 03e3a6d9a13aa6df5805c81b33722929d72eebe45d92a2a6318fd69c5d44670d; then
-	ui_print "- Verified stock AI-AE; installed Xperia 1 VI Aerial AI-AE model."
-else
-	drop "$SV/camera/file_autoexposure.dat"; ui_print "! Stock file_autoexposure.dat differs from 67.2.A.3.178; skipping 1 VI AI-AE."
+	ui_print "! Stock Zunda models differ from 67.2.A.3.178; skipping 1 VI/1 VII Zunda."
 fi
 
-# le32 N... -> little-endian u32 words as printf octal escapes.
+# le16 / le32 N... -> little-endian u16 / u32 words as printf octal escapes.
+le16() {
+	for _v; do
+		printf '\\%03o\\%03o' $((_v & 255)) $((_v >> 8 & 255))
+	done
+}
 le32() {
 	for _v; do
 		printf '\\%03o\\%03o\\%03o\\%03o' $((_v & 255)) $((_v >> 8 & 255)) $((_v >> 16 & 255)) $((_v >> 24 & 255))
@@ -103,18 +104,35 @@ patch_vendor camera/supported.dat \
 872857 \001\001\000$(le32 0x41855555 0x40000000 0x40c00000)
 EOF
 
-# --- SEM52BC0 exposure_ctrl.dat: 2x HZ normal Preview (#1324) & Still (#1390) AGC_MAX_LIMIT
-#     0x0a00 (ISO 1600) -> 0x0900 (ISO 3200), matching Sony's 2x Low-Light limits.
-patch_vendor camera/SEM52BC0/exposure_ctrl.dat \
-	c7366c5205f92aca2b75fd73a9fe248690228370ed8d322883a4947364468c78 \
-	0c1b45629e2ec5aaa7abf20a1528a4bece5bd715f85ec3cce5bc6622b7c1c2d1 \
-	"SEM52BC0/exposure_ctrl.dat (2x HybridZoom Auto-AE ISO cap 1600 -> 3200)" <<'EOF'
-3432 \000\011
-3498 \000\011
-EOF
+# --- exposure_ctrl.dat: Xperia 1 VII Auto-HDR targets (rec[0..1] shadow P15.6->P7.8 bin 38->44,
+#     highlight P98->P99), 4-5 EV capture brackets (T00/T02/T05), doubled +1.0 EV optical shadow
+#     frame (T06/T08, staying 0 at low BV), and 5.0 EV bracket LUT (+ 2x HZ ISO 3200 cap on Main).
+EC_HDR=$(printf '%s %s\n' \
+	3808 "$(le16 44 60 5120 0xfb00  36 52 10240 0xfd70)" \
+	4018 "$(le16 1280 1280 1024 1024 1024)" \
+	4058 "$(le16 1280 1280 1024 1024 1024)" \
+	4118 "$(le16 1024 1024 1024 1024 1024)" \
+	4138 "$(le16 0xff00 0xff00 0xff00 0xff00 0)" \
+	4178 "$(le16 0xff00 0xff00 0xff00 0xff00 0)" \
+	4270 "$(le16 256 512 768 1024 1280  256 768 1024 1152 1280)")
+{ printf '3432 \\000\\011\n3498 \\000\\011\n%s\n' "$EC_HDR"; } |
+	patch_vendor camera/SEM52BC0/exposure_ctrl.dat \
+		c7366c5205f92aca2b75fd73a9fe248690228370ed8d322883a4947364468c78 \
+		b458d76229827d6f18ec074004eec1e8188e4bc3e669fa35dfb4ea444368b49c \
+		"SEM52BC0/exposure_ctrl.dat (1 VII Auto-HDR brackets + 2x HZ ISO 3200 cap)"
+printf '%s\n' "$EC_HDR" |
+	patch_vendor camera/LGI12BC0/exposure_ctrl.dat \
+		4d96c997cb2c84265b0d32b4309d70d482076157541e89a050a919dd209328ef \
+		faa2281b49d7cbb985967e44ae69e536003fe46205d659f4cf3b2983e6a6d697 \
+		"LGI12BC0/exposure_ctrl.dat (1 VII Tele Auto-HDR brackets)"
+printf '%s\n' "$EC_HDR" |
+	patch_vendor camera/SEM12BC9/exposure_ctrl.dat \
+		ce2da2f207d06c8e3b14f490968e463199b0bea6b07aeb1a163ec18a198fe2db \
+		c18c00152cc844afaff2c7b79c8c3e13c4303b076841fbfc724b27b45c69b6a8 \
+		"SEM12BC9/exposure_ctrl.dat (1 VII Ultrawide Auto-HDR brackets)"
 
-# --- exposure_ctrl_diagram.dat: port only 1 VI's 15 matching OIS diagrams (4 5 8 9 13 32 33
-#     36..43); keep 1 V's 6 legacy diagrams and Tele's 1/8 s long-shutter diagrams 61..115.
+# --- exposure_ctrl_diagram.dat: port 1 VI's matching OIS/AE diagrams across Main (15), Tele (15),
+#     and Ultrawide (18); keep 1 V's legacy diagrams and Tele's 1/8 s long-shutter diagrams 61..115.
 D50=$(le32 0x070014a5 0x076a14a5 0x0700150f 0x0896150f 0x080015a5 0x0d0015a5 0x0c0016a5 0x100016a5 0x10001de0)
 D60=$(le32 0x07001496 0x07521496 0x070014e8 0x090014e8 0x080015e8 0x0d0015e8 0x0c0016e8 0x100016e8 0x10001de0)
 D08=$(le32 0x070014a5 0x076a14a5 0x0700150f 0x0796150f 0x070015a5 0x080015a5 0x070016a5 0x100016a5 0x10001c80)
@@ -134,20 +152,29 @@ D09=$(le32 0x08551496 0x08a71496 0x085514e8 0x095514e8 0x085515e8 0x095515e8 0x0
 		a23f654ff4f9c4d4759fd4fdd96f172f019614a40b0824a6b348f576c6e6fee1 \
 		4671f920e204bb6cc366cdb3bc1e70b4f220fef2633505f9aad89de6e6243ce3 \
 		"LGI12BC0/exposure_ctrl_diagram.dat (1 VI Tele OIS 1/25 s-1/24 s floor + graceful ramp)"
+D50=$(le32 0x08aa14a5 0x091414a5 0x08aa150f 0x0c96150f 0x0c0015a5 0x0e5515a5 0x0d5516a5 0x100016a5 0x10001faa)
+D60=$(le32 0x08aa1496 0x08fc1496 0x08aa14e8 0x0d0014e8 0x0c0015e8 0x0e5515e8 0x0d5516e8 0x100016e8 0x10001faa)
+D08=$(le32 0x085514a5 0x08bf14a5 0x0855150f 0x08eb150f 0x085515a5 0x095515a5 0x085516a5 0x100016a5 0x10001faa)
+D09=$(le32 0x08551496 0x08a71496 0x085514e8 0x095514e8 0x085515e8 0x0e5515e8 0x0d5516e8 0x100016e8 0x10001faa)
+{ diag "$D50" 4 6 12 32 36 38 40 42; diag "$D60" 5 7 13 33 37 39 41 43; diag "$D08" 8; diag "$D09" 9; } |
+	patch_vendor camera/SEM12BC9/exposure_ctrl_diagram.dat \
+		b8d84a1a5ec5bd944758a87c46c29380a77f22700bd5c91a3ae09f4c27632897 \
+		027d2e9314adb1c305b132adf0010e69836fce865b3429f0b8c5a765581d6582 \
+		"SEM12BC9/exposure_ctrl_diagram.dat (1 VI Ultrawide 1/25 s-1/24 s floor + graceful ramp)"
 
 # --- Spectra 780 Chromatix ISP (tools/patch_{chromatix,imx888,imx563}.py deltas)
 patch_vendor lib64/camera/com.sony.tuned.camino_imx650.bin \
 	6b2fda7caf8ffed4c5819f344470dc4821f460ac57eafa6aa3d8cf1c7b0d2480 \
-	60cc6bf7adfa698b7c8d83f41eef2f2079271bb2a181251aa4e71e3601b04fb2 \
-	"camino_imx650.bin (Telephoto IMX650 ISP + Still LTM201 HDR tuning)" < "$MODPATH/isp/camino_imx650.delta"
+	18e78f5ffb8d999901397df5377d702609052b528972426458fd73cbbea53f65 \
+	"camino_imx650.bin (Telephoto IMX650 ISP + Demosaic36 + Still LTM201 HDR)" < "$MODPATH/isp/camino_imx650.delta"
 patch_vendor lib64/camera/com.sony.tuned.maunakea_imx888.bin \
 	05863768e5b9846227c30e30168a41c05364d2af301a72545dbd915964b7788c \
-	6b51f675379299325690c246833f6b27c8c388fe5079d7dcc5ee8ef6f6ae1b4f \
-	"maunakea_imx888.bin (Main/2x IMX888 ISP + Still LTM201 HDR tuning)" < "$MODPATH/isp/maunakea_imx888.delta"
+	ffa8743ebcad0ef4f3600f6e730bd7e469523a55fb881ff74377e3c6f75e4bb2 \
+	"maunakea_imx888.bin (Main/2x IMX888 ISP + CAC23 + Demosaic36 + Still LTM201 HDR)" < "$MODPATH/isp/maunakea_imx888.delta"
 patch_vendor lib64/camera/com.sony.tuned.maunakea_imx563.bin \
 	de2f107179d6f819f6e363ec08f39b1933a52af6ac09ed5d24cd4bd61dfecbd9 \
-	3a627fa7ef558d949a668f1894eb80148a282d2384aaf7b70436e98539b3bc66 \
-	"maunakea_imx563.bin (Ultrawide IMX563 ISP + Still LTM201 HDR tuning)" < "$MODPATH/isp/maunakea_imx563.delta"
+	06d7d2b0a53e052af9a7e7c5579651bb41655ac2064b59da2e3fd0c6dc15f4c9 \
+	"maunakea_imx563.bin (Ultrawide IMX563 ISP + CAC23 + Demosaic36 + Still LTM201 HDR)" < "$MODPATH/isp/maunakea_imx563.delta"
 rm -rf "$MODPATH/isp"
 
 # --- dataflow.dat: E0/E1/E6 Still/Motion/Zoom MFNR keep 1f (mode 0) at ISO 40..99, then
@@ -167,20 +194,21 @@ dataflow SEM52BC0 6 8331fae054fce001d38a7160c02a63fb37b0173738e3f883b3edb5f0e57e
 dataflow SEM12BC9 6 44ecc35538119ed0e5086745688b09dace93460f9fd12b804faa82338ad8689c \
 	d3650e3fee2d28a5824d6409b1705c6701432178202b4c3664dd2ebcc862411b
 
-# --- image_conv_marble.dat: ISO-adaptive CP (cp_thru=0, gains per ISO step) + KK0 (@796,
-#     skinMode 0) & KK1 (@1628, skinMode 1) shadow masks (dark_w 102..16) with face weights.
+# --- image_conv_marble.dat: highlight-safe asymmetric ISO-adaptive CP (@476: cp_pgain=60,
+#     cp_mgain=100, cp_ptone=2..1, cp_mtone per ISO, cp_thru=0 — preserves crisp dark-side
+#     detail without pushing bright highlights into clipping) + KK0 (@796) & KK1 (@1628) masks.
 KK=$(for _w in 102 80 80 64 48 32 16; do le32 "$_w" 32 128 125 75 100 600 92 0 75 200 522 0; done)
-marble() { # SENSOR "CP gains" STOCK_SHA PATCHED_SHA
-	_cp=$(for _g in $2; do le32 100 100 "$_g" "$_g" 0; done)
+marble() { # SENSOR "pt:mt ..." STOCK_SHA PATCHED_SHA
+	_cp=$(for _p in $2; do le32 60 100 "${_p%:*}" "${_p#*:}" 0; done)
 	printf '%s %s\n' 476 "$_cp" 796 "$KK" 1628 "$KK" |
-		patch_vendor "camera/$1/image_conv_marble.dat" "$3" "$4" "$1/image_conv_marble.dat (CP [$2] + KK0/KK1 masks)"
+		patch_vendor "camera/$1/image_conv_marble.dat" "$3" "$4" "$1/image_conv_marble.dat (highlight-safe CP + KK0/KK1 masks)"
 }
-marble SEM52BC0 "8 8 7 6 5 3 2" e6469a09e1dbce13375c9cc0a90c4671d0cf69231bb730be599704f20dc53202 \
-	1475d1a7e277de0100bed622506491e8738db20b3561b57a8b6889b8d4cc522e
-marble LGI12BC0 "8 8 7 6 5 4 4" 67c893a54c777cb35961c8327b9835e48336eab877f9600f2e81b2e037ad90c7 \
-	a0b503001b5f2fd07fd373a3ec79d6dca3c872eabd1d3e4f3c4316204ab726d3
-marble SEM12BC9 "8 8 7 6 5 3 2" f039901bf09cbba3e193e53d48d2f9f7c9179af2a5b46af99f7d06fcf9f4eafd \
-	e5d599d71380e8da9732cc56db8f7213dca5dd9f85d3cc7c23a66704d10f1756
+marble SEM52BC0 "2:8 2:8 2:7 2:6 1:5 1:3 1:2" e6469a09e1dbce13375c9cc0a90c4671d0cf69231bb730be599704f20dc53202 \
+	f9ad12a74cffaa8f4eb6f558a55cefdec1fdcdf147ce030f92a7e3353b1675a8
+marble LGI12BC0 "2:8 2:8 2:7 2:6 1:5 1:4 1:4" 67c893a54c777cb35961c8327b9835e48336eab877f9600f2e81b2e037ad90c7 \
+	597bb6c8cd58d01250122def4fa1bb9cde924d06ffbbaa2f911ec2d6a015001a
+marble SEM12BC9 "2:8 2:8 2:7 2:6 1:5 1:3 1:2" f039901bf09cbba3e193e53d48d2f9f7c9179af2a5b46af99f7d06fcf9f4eafd \
+	315ac155a59ffcfba7bc60a8e96ef9a8575af9611d45b069a89daba3a36cf2f8
 
 # --- WCNSS_qcom_cfg.ini: disable WLAN firmware debug logging, keeping every regional SKU's
 #     regulatory / 6 GHz settings (patched in place, never replaced).
@@ -193,7 +221,7 @@ if [ ! -s "$SV/$W" ] || [ "$(wc -l < "$V/$W")" != "$(wc -l < "$SV/$W")" ]; then
 	drop "$SV/$W"
 	ui_print "! Skipping Wi-Fi log patch: $W unreadable or verify failed."
 elif cmp -s "$V/$W" "$SV/$W"; then
-	if [ -z "$MNT" ] && grep -qE "^[ 	]*($K)=0\$" "$SV/$W"; then
+	if [ -z "$MNT" ] && [ -f "$OLD/$W" ] && cmp -s "$SV/$W" "$OLD/$W" && grep -qE "^[ 	]*($K)=0\$" "$SV/$W"; then
 		ui_print "- Preserved patched $W (WLAN firmware debug logging off)."
 	else
 		drop "$SV/$W"
@@ -216,9 +244,9 @@ else
 	ui_print "! Stock mixer_paths/resourcemanager differ from 67.2.A.3.178; skipping wired Hi-Fi tuning."
 fi
 
-# --- audio_policy_configuration.xml: uncomment 24/32-bit PCM in deep_buffer in place, keeping
-#     each ROM's own path and BT/VoIP/spatializer routes (stock Sony: sku_kalama_qssi/,
-#     LineageOS 22-23: etc/audio/, LineageOS 24: etc/).
+# --- audio_policy_configuration.xml: uncomment 24/32-bit PCM in deep_buffer and expose
+#     24/32-bit up to 384 kHz on wired sink devicePorts in place (keeping PCM_FLOAT <=192 kHz
+#     for Dolby DAP and preserving each ROM's own path and BT/VoIP/spatializer routes).
 AP=
 for _p in etc/audio/sku_kalama_qssi/audio_policy_configuration.xml \
           etc/audio/audio_policy_configuration.xml \
@@ -236,16 +264,34 @@ if [ -n "$AP" ]; then
 			c=0; next
 		}
 		c { b = b $0 "\n"; next }
-		/<!--/ { ic=1 } db && !ic && /PCM_8_24_BIT/ { e=1 } /-->/ { ic=0 }
-		{ print } END { if (c) printf "%s\n%s", o, b; exit (u==1 ? 0 : e ? 2 : 3) }
+		/<!--/ { ic=1 } db && !ic && /PCM_8_24_BIT/ { de=1 }
+		!ic && /<devicePort[^>]*type="AUDIO_DEVICE_OUT_(WIRED_HEADSET|WIRED_HEADPHONE|LINE)"/ && !/\/>/ && !/<\/devicePort>/ { wp=1; h1=h2=h3=0 }
+		wp && !ic && /AUDIO_FORMAT_PCM_8_24_BIT/ { h1=1 }
+		wp && !ic && /AUDIO_FORMAT_PCM_24_BIT_PACKED/ { h2=1 }
+		wp && !ic && /AUDIO_FORMAT_PCM_32_BIT/ { h3=1 }
+		!ic && wp && /<\/devicePort>/ {
+			match($0, /^[ 	]*/); ind = substr($0, 1, RLENGTH) "    "
+			if (!h1) { printf "%s<profile name=\"\" format=\"AUDIO_FORMAT_PCM_8_24_BIT\" samplingRates=\"48000 96000 192000 384000\" channelMasks=\"AUDIO_CHANNEL_OUT_STEREO\"/>\n", ind; w++ }
+			if (!h2) { printf "%s<profile name=\"\" format=\"AUDIO_FORMAT_PCM_24_BIT_PACKED\" samplingRates=\"48000 96000 192000 384000\" channelMasks=\"AUDIO_CHANNEL_OUT_STEREO\"/>\n", ind; w++ }
+			if (!h3) { printf "%s<profile name=\"\" format=\"AUDIO_FORMAT_PCM_32_BIT\" samplingRates=\"48000 96000 192000 384000\" channelMasks=\"AUDIO_CHANNEL_OUT_STEREO\"/>\n", ind; w++ }
+			if (h1 && h2 && h3) we++
+			wp=0
+		}
+		/-->/ { ic=0 }
+		{ print }
+		END {
+			if (c) printf "%s\n%s", o, b
+			exit (c || wp ? 3 : (u>0 || w>0) ? 0 : (de || we) ? 2 : 3)
+		}
 	' "$V/$AP" > "$SV/$AP" 2>/dev/null
 	case $? in
-		0) [ -s "$SV/$AP" ] && [ $(( $(wc -l < "$V/$AP") - $(wc -l < "$SV/$AP") )) -eq 2 ] &&
-			ui_print "- Patched $AP (enabled 24/32-bit deep_buffer output)." ||
-			{ drop "$SV/$AP"; ui_print "! Skipping deep_buffer tweak: verify failed for $AP."; } ;;
-		2) [ -z "$MNT" ] && [ -s "$SV/$AP" ] && ui_print "- Preserved patched $AP (24/32-bit deep_buffer output)." ||
-			{ drop "$SV/$AP"; ui_print "- 24/32-bit deep_buffer already enabled in $AP."; } ;;
-		*) drop "$SV/$AP"; ui_print "! Skipping deep_buffer tweak: no 24/32-bit block in $AP." ;;
+		0) [ -s "$SV/$AP" ] && grep -q '</audioPolicyConfiguration>' "$SV/$AP" && grep -q 'AUDIO_FORMAT_PCM_32_BIT' "$SV/$AP" &&
+			ui_print "- Patched $AP (24/32-bit deep_buffer + 384 kHz wired sink profiles)." ||
+			{ drop "$SV/$AP"; ui_print "! Skipping audio policy tweak: verify failed for $AP."; } ;;
+		2) [ -z "$MNT" ] && [ -s "$SV/$AP" ] && [ -f "$OLD/$AP" ] && cmp -s "$SV/$AP" "$OLD/$AP" &&
+			ui_print "- Preserved patched $AP (24/32-bit deep_buffer + 384 kHz wired profiles)." ||
+			{ drop "$SV/$AP"; ui_print "- 24/32-bit deep_buffer & wired profiles already enabled in $AP."; } ;;
+		*) drop "$SV/$AP"; ui_print "! Skipping audio policy tweak: unexpected layout in $AP." ;;
 	esac
 fi
 
@@ -256,8 +302,8 @@ fi
 
 # --- Native 4K RRO overlays: only needed on stock Sony ROMs where FrameworkRes-Yodo-Overlay
 #     clamps config_maxUiWidth=1096. LineageOS/AOSP already exposes native 4K without it.
-#     The Settings RRO also embeds 6 com.android.settings private attr IDs (0x7f04xxxx), so
-#     install it only if Settings.apk's somc_add_display_settings.xml has the exact map.
+#     The Settings RRO embeds 6 com.android.settings private attr IDs (0x7f04xxxx), so guard
+#     it by Settings.apk's exact map; WirelessCharge/SystemUI fix 4K hardcoded pixel offsets.
 OV="$MODPATH/system/product/overlay"
 RMAP=210001012f000101e8010101ed0101012e00047fad01047f8002047fee03047fae05047f5e06047f
 _od=od; [ -x /system/bin/od ] && _od=/system/bin/od
@@ -267,9 +313,21 @@ if [ -f /product/overlay/FrameworkRes-Yodo-Overlay.apk ]; then
 		*"$RMAP"*) ui_print "- Enabled native 4K (1644x3840) UI + Settings -> Display -> Screen resolution." ;;
 		*) drop "$OV/X1VInf4kSettingsOverlay.apk"; ui_print "! Settings.apk layout differs; skipping Screen resolution menu (framework 4K unlock stays)." ;;
 	esac
+	[ -f /system_ext/priv-app/WirelessChargeManager-release/WirelessChargeManager-release.apk ] ||
+		drop "$OV/X1VInf4kWirelessChargeOverlay.apk"
+	[ -f /product/overlay/SystemUIRes-PDX234-Overlay.apk ] ||
+		drop "$OV/X1VInf4kSystemUIOverlay.apk"
 else
-	drop "$OV/X1VInf4kFrameworkOverlay.apk"; drop "$OV/X1VInf4kSettingsOverlay.apk"
+	for _o in Framework Settings WirelessCharge SystemUI; do drop "$OV/X1VInf4k${_o}Overlay.apk"; done
 	ui_print "- No Sony 1096 px UI clamp detected; keeping ROM's native display resolution."
+fi
+
+# --- Wi-Fi BBR TCP buffer RRO (8 MB/4 MB): keep only when Google Mainline Wi-Fi resources exist.
+if ls /apex/com.android.wifi/priv-app/ServiceWifiResourcesGoogle*/*.apk >/dev/null 2>&1 ||
+   [ -f /product/overlay/ServiceWifiRes-Yodo-Overlay.apk ]; then
+	ui_print "- Enabled Wi-Fi TCP buffer RRO (8 MB rx / 4 MB tx; 5G NR 16 MB/8 MB untouched)."
+else
+	drop "$OV/X1VInfWifiTcpOverlay.apk"
 fi
 
 # Magisk applies set_default_perm before customize.sh, so label all bundled and generated

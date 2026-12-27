@@ -1,6 +1,6 @@
 id=x1v-inf-core
 name=Xperia 1 V Infinity
-version=0.5.16
-versionCode=23
+version=0.5.21
+versionCode=28
 author=silsrc
-description=48mm (2x) lossless zoom, rear camera suite (1 VI AI/OIS, MFNR/Night/ISP/video), opt-in native 4K display, wired Hi-Fi audio, and UFS/CPU/network/security tweaks for Xperia 1 V (stock Android 15 / LineageOS).
+description=48mm (2x) lossless zoom, rear camera suite (1 VI/1 VII Zunda SR, OIS curves, 1 VII Auto-HDR, CAC23, Demosaic36, highlight-safe LTM/Marble HDR, MFNR/Night/ISP/video), opt-in native 4K display, wired Hi-Fi audio, and UFS/CPU/network/security tweaks for Xperia 1 V (stock Android 15 / LineageOS).

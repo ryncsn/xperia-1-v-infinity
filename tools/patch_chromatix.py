@@ -19,7 +19,7 @@ import zlib
 from pathlib import Path
 
 EXPECTED_STOCK_SHA256 = "6b2fda7caf8ffed4c5819f344470dc4821f460ac57eafa6aa3d8cf1c7b0d2480"
-EXPECTED_PATCHED_SHA256 = "60cc6bf7adfa698b7c8d83f41eef2f2079271bb2a181251aa4e71e3601b04fb2"
+EXPECTED_PATCHED_SHA256 = "18e78f5ffb8d999901397df5377d702609052b528972426458fd73cbbea53f65"
 
 ISP_FINAL_CFG = {
     "bpcabf_mfnr": {100.0: 0.62, 200.0: 0.68, 400.0: 0.65, 800.0: 0.68, 1600.0: 0.72, 3200.0: 0.78, 6400.0: 0.85},
@@ -43,9 +43,9 @@ ISP_FINAL_CFG = {
         1600.0: ((0.88, 0.80), (1.35, 1.05)),
         3200.0: ((0.92, 0.82), (1.50, 1.10)),
     },
-    "bpcabf_sgl": {400.0: 0.78, 800.0: 0.90},
+    "bpcabf_sgl": {32.0: 0.78, 50.0: 0.78, 100.0: 0.78, 200.0: 0.78, 400.0: 0.78, 800.0: 0.90},
     "anr14_sgl":  {800.0: (0.88, 0.92), 1600.0: (0.95, 1.00)},
-    "hnr11_sgl":  {32.0: 1.25, 50.0: 1.25, 100.0: 1.28, 200.0: 1.30, 400.0: 1.30, 800.0: 1.18},
+    "hnr11_sgl":  {32.0: 1.55, 50.0: 1.55, 100.0: 1.65, 200.0: 1.65, 400.0: 1.40, 800.0: 1.20},
     "asf35": {
         "natural_l1":  (1.00, 0.92, 28.0, -48.0),
         "sgl_hi_f0":   (1.50, 1.50, 0.15, 2.0, 28.0, -48.0),
@@ -201,6 +201,25 @@ class ChromatixV3:
         base = self.off1 + doff + rel_off
         for i, v in enumerate(vals):
             struct.pack_into("<f", self.buf, base + i * 4, float(v))
+
+    def apply_demosaic36_sharp(self, doff: int) -> None:
+        """Replace Qualcomm's default demosaic36 stub [0.1, 128, 0, 0, 128, 0, 1, 0] with
+        gradient-guided directional demosaicing + dynamic RB clamping (sharper daylight detail
+        and lower high-ISO flat-sky noise with zero maze/worming)."""
+        orig = struct.unpack_from("<8f", self.orig, self.off1 + doff)
+        check(
+            abs(orig[0] - 0.1) < 1e-5 and orig[1:] == (128.0, 0.0, 0.0, 128.0, 0.0, 1.0, 0.0),
+            f"Unexpected demosaic36 stub at {hex(doff)}: {orig}",
+        )
+        self.set_floats(doff, 0, (0.25, 36.0, 0.0, 0.0, 48.0, 0.0, 1.0, 1.0))
+
+    def enable_cac23(self, hdr_doff: int, leaf_doff: int) -> None:
+        """Enable Spectra 780 hardware CAC23 axial chromatic aberration correction using
+        Xperia 1 VII Main / 1 V Telephoto calibration [1.0, 10.0, 960.0, 40.0, 20.0]."""
+        check(struct.unpack_from("<I", self.orig, self.off1 + hdr_doff)[0] == 0, f"Unexpected CAC23 hdr at {hex(hdr_doff)}")
+        check(struct.unpack_from("<5f", self.orig, self.off1 + leaf_doff) == (0.0,) * 5, f"Unexpected CAC23 leaf at {hex(leaf_doff)}")
+        struct.pack_into("<I", self.buf, self.off1 + hdr_doff, 1)
+        self.set_floats(leaf_doff, 0, (1.0, 10.0, 960.0, 40.0, 20.0))
 
     def scale_luma_ramp(self, doff: int, rel_off: int, count: int,
                         shadow_sc: float, mid_sc: float, ramp_end: int = 5) -> None:
@@ -380,8 +399,8 @@ class ChromatixV3:
             for i, pair in enumerate(((0.0, 2.0), (3.0, 3.0), (4.0, 4.0))):
                 self.set_floats(tdoff, i * 24, pair)
 
-        c_night = _make_ltm_curve(20, sh_night, 0.01, 4.8, 2.2, 32, 1750.0, 2.2)
-        c_day = _make_ltm_curve(20, sh_day, 0.01, 4.4, 2.2, 40, 1350.0, 2.3)
+        c_night = _make_ltm_curve(20, sh_night, 0.01, 4.8, 2.2, 26, 2040.0, 1.50)
+        c_day = _make_ltm_curve(20, sh_day, 0.01, 4.4, 2.2, 32, 1950.0, 1.85)
         for regs, curve in ((night_regs, c_night), (day_regs, c_day)):
             for doff in sorted(regs):
                 check(struct.unpack_from("<f", self.orig, self.off1 + doff + 107 * 4)[0] == 128.0,
@@ -585,9 +604,13 @@ def apply_cfg(stock_bytes: bytes, cfg: dict) -> tuple[bytes, dict]:
     c.set_floats(0x13B181, 4, [24.0])
     stats["mf12_sw"] = 2
 
-    # 5c. ltm20_ipe_v2 (Still-only natural HDR; zero Preview / normal-Video overlap)
-    ltm_regs, ltm_tids = c.apply_still_ltm20_hdr(sh_night=420.0, sh_day=400.0)
+    # 5c. ltm20_ipe_v2 (Still-only natural HDR; crisp sh_day=340 avoids telephoto veiling haze)
+    ltm_regs, ltm_tids = c.apply_still_ltm20_hdr(sh_night=420.0, sh_day=340.0)
     stats["ltm20_hdr"] = (len(ltm_regs), ltm_tids)
+
+    # 5d. demosaic36_bps_v2/ife_v2 (directional demosaic + dynamic RB clamp; CAC23 already stock ON on Tele)
+    c.apply_demosaic36_sharp(0x000B5A)
+    stats["demosaic36"] = 1
 
     # 6. Video (L2=2)
     vid_touched, vid_no_prev, vid_stats = c.apply_pure_video_tuning(bpc_hi_sc=0.80)

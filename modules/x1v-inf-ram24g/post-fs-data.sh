@@ -7,7 +7,7 @@ w() { [ -f "$1" ] && echo "$2" > "$1"; }
 T=/sys/kernel/mm/transparent_hugepage
 if [ -f $T/enabled ]; then
 	w $T/enabled always
-	w $T/defrag madvise
+	w $T/defrag never
 	w $T/shmem_enabled within_size
 	w $T/khugepaged/scan_sleep_millisecs 60000
 	w $T/khugepaged/pages_to_scan 4096
@@ -19,7 +19,7 @@ if [ -f $T/enabled ]; then
 fi
 # After THP enable, so the kernel's THP recalculation does not overwrite min_free_kbytes.
 w /proc/sys/vm/min_free_kbytes 65536
-w /proc/sys/vm/compaction_proactiveness 0
+w /proc/sys/vm/compaction_proactiveness 15
 w /proc/sys/vm/swappiness 60
 w /proc/sys/vm/vfs_cache_pressure 50
 

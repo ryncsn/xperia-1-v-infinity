@@ -16,7 +16,7 @@ help:
 	@echo "  make package-core    Build $(DIST_DIR)/x1v-inf-core-v*.zip"
 	@echo "  make package-ram24g  Build $(DIST_DIR)/x1v-inf-ram24g-v*.zip"
 	@echo "  make build-zygisk    Recompile modules/x1v-inf-core/zygisk/arm64-v8a.so via device clang++/ld.lld"
-	@echo "  make build-overlays  Rebuild native 4K RRO APKs (requires FRAMEWORK_RES & SETTINGS_APK paths)"
+	@echo "  make build-overlays  Rebuild static RRO APKs (FRAMEWORK_RES, SETTINGS_APK, WCM_APK, SYSTEMUI_APK, WIFI_RES)"
 	@echo "  make clean           Remove $(DIST_DIR)/*.zip"
 	@echo "Note: pass ALLOW_DIRTY=--allow-dirty for pre-commit test builds."
 
@@ -52,7 +52,12 @@ build-zygisk:
 	$(PYTHON) tools/build_module.py --verify modules/x1v-inf-core
 
 build-overlays:
-	$(PYTHON) tools/build_4k_overlays.py --framework-res "$(FRAMEWORK_RES)" --settings-apk "$(SETTINGS_APK)"
+	$(PYTHON) tools/build_4k_overlays.py \
+		$(if $(FRAMEWORK_RES),--framework-res "$(FRAMEWORK_RES)") \
+		$(if $(SETTINGS_APK),--settings-apk "$(SETTINGS_APK)") \
+		$(if $(WCM_APK),--wcm-apk "$(WCM_APK)") \
+		$(if $(SYSTEMUI_APK),--systemui-apk "$(SYSTEMUI_APK)") \
+		$(if $(WIFI_RES),--wifi-res "$(WIFI_RES)")
 	$(PYTHON) tools/build_module.py --verify modules/x1v-inf-core
 
 clean:

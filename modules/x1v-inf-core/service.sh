@@ -42,15 +42,20 @@ apply_knobs() {
 	w /proc/sys/net/core/bpf_jit_harden 2
 	w /proc/sys/kernel/perf_event_paranoid 2
 	w /proc/sys/kernel/dmesg_restrict 1
+	w /proc/sys/fs/protected_hardlinks 1
+	w /proc/sys/fs/protected_symlinks 1
+	for _i in /proc/sys/net/ipv4/conf/*/send_redirects; do w "$_i" 0; done
 	# atrace.rc enables schedstats at late-init (schedstat/PSI stay via SCHED_INFO/PSI);
 	# boot-time rcu_expedited=1 keeps blasting IPIs to all CPUs.
 	w /proc/sys/kernel/sched_schedstats 0
 	w /sys/kernel/rcu_expedited 0
 
-	# TCP: keep cwnd across idle, 128 KB notsent_lowat, TFO client+server, GRO batch 16.
+	# TCP: keep cwnd across idle, 128 KB notsent_lowat, TFO client+server, PMTU probing, GRO batch 16.
+	# (Wi-Fi 8M/4M BBR windows are set persistently via X1VInfWifiTcpOverlay, preserving 5G NR 16M/8M.)
 	w /proc/sys/net/ipv4/tcp_slow_start_after_idle 0
 	w /proc/sys/net/ipv4/tcp_notsent_lowat 131072
 	w /proc/sys/net/ipv4/tcp_fastopen 3
+	w /proc/sys/net/ipv4/tcp_mtu_probing 1
 	w /proc/sys/net/core/gro_normal_batch 16
 }
 

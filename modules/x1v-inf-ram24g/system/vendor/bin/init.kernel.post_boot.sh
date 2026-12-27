@@ -94,18 +94,18 @@ function configure_memory_parameters() {
 	# [MOD] Prefer uncompressed 24GB LPDDR5X for anon pages over zram churn (vendor: 100)
 	[ -f /proc/sys/vm/swappiness ] && echo 60 > /proc/sys/vm/swappiness
 
-	# [MOD] THP always with defrag=madvise (vendor writes "never"): direct
-	# compaction stalls faults, and defer's __GFP_KSWAPD_RECLAIM woke kswapd
-	# and kcompactd on every order-9 miss (3.4TB migrated, 1TB reclaimed in
-	# 4.5d at 3/1538 success). madvise still allocates 2MB immediately when
-	# free and lets khugepaged/MADV_HUGEPAGE collapse without reclaim storms.
+	# [MOD] THP always with defrag=never: instant 2MB allocations when order-9
+	# is free, instant 4KB fallback with zero fault-path compaction stalls
+	# (madvise stalled ART/scudo/WebView MADV_HUGEPAGE faults under fragmentation)
+	# and zero defer kswapd storms, while khugepaged + gentle proactive compaction
+	# maintain hugepage headroom in the background.
 	# shmem THP within_size (vendor default never; avoids 2MB tail bloat while
 	# keeping huge pages for exact 2MB-multiple regions like gralloc buffers);
 	# khugepaged: scan 60s (kernel max), 4096 pages/scan, alloc sleep 30s,
 	# collapse thresholds 496/511/96 (none/shared/swap).
 	if [ -f /sys/kernel/mm/transparent_hugepage/enabled ]; then
 		echo always > /sys/kernel/mm/transparent_hugepage/enabled
-		echo madvise > /sys/kernel/mm/transparent_hugepage/defrag
+		echo never > /sys/kernel/mm/transparent_hugepage/defrag
 		if [ -f /sys/kernel/mm/transparent_hugepage/shmem_enabled ]; then
 			echo within_size > /sys/kernel/mm/transparent_hugepage/shmem_enabled
 		fi
@@ -143,9 +143,9 @@ function configure_memory_parameters() {
 			echo 4096 > /proc/sys/vm/min_free_kbytes
 		fi
 	fi
-	# NOTE: watermark_scale_factor is deliberately NOT set here. Android's
-	# /system/bin/extra_free_kbytes.sh derives it from sys.sysctl.extra_free_kbytes
-	# seconds after boot.
+	# NOTE: watermark_scale_factor is deliberately NOT written here; Android's
+	# /system/bin/extra_free_kbytes.sh overwrites it from ro.kernel.watermark_scale_factor
+	# (set to 50 in system.prop) + sys.sysctl.extra_free_kbytes seconds after boot.
 }
 
 configure_memory_parameters
@@ -167,8 +167,8 @@ esac
 # [MOD] Keep more dentry/inode cache in 24GB RAM (vendor default: 100)
 [ -f /proc/sys/vm/vfs_cache_pressure ] && echo 50 > /proc/sys/vm/vfs_cache_pressure
 
-# [MOD] Disable 500ms proactive compaction polling (on-demand compaction and
-# khugepaged remain active).
-[ -f /proc/sys/vm/compaction_proactiveness ] && echo 0 > /proc/sys/vm/compaction_proactiveness
+# [MOD] Gentle background compaction (Linux 5.15: wmark_low=85, wmark_high=95;
+# values <=10 clamp wmark_high=100 and never trigger compaction).
+[ -f /proc/sys/vm/compaction_proactiveness ] && echo 15 > /proc/sys/vm/compaction_proactiveness
 
 exit 0

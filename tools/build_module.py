@@ -126,9 +126,6 @@ def verify_module(mod_dir: Path) -> dict:
         elif p.name.startswith("file_zunda_") and p.suffix == ".dat":
             if p.stat().st_size != 92672:
                 raise SystemExit(f"ERROR: unexpected Zunda model size in {p} ({p.stat().st_size} != 92672)")
-        elif p.name == "file_autoexposure.dat":
-            if p.stat().st_size != 277584:
-                raise SystemExit(f"ERROR: unexpected Aerial AI-AE model size in {p} ({p.stat().st_size} != 277584)")
         elif p.suffix == ".delta":
             raw = p.read_bytes()
             if b"\r" in raw:
@@ -178,9 +175,10 @@ def verify_module(mod_dir: Path) -> dict:
                 off += sz
             if pkg_id is None:
                 raise SystemExit(f"ERROR: {p} resources.arsc missing package chunk")
-            if p.name == "X1VInf4kSettingsOverlay.apk" and pkg_id != 0x7E:
+            expected_pkg_id = 0x7E if p.name == "X1VInf4kSettingsOverlay.apk" else 0x7F
+            if pkg_id != expected_pkg_id:
                 raise SystemExit(
-                    f"ERROR: {p} must use package_id 0x7e (got 0x{pkg_id:02x}) so AssetManager2 keeps mAppAsLib=false"
+                    f"ERROR: {p} must use package_id 0x{expected_pkg_id:02x} (got 0x{pkg_id:02x})"
                 )
 
     print(f"[OK] Verified {mod_dir.name} (id={props['id']} v{props['version']} code={props['versionCode']}, {len(payload)} files)")

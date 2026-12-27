@@ -5,13 +5,13 @@ Magisk / KernelSU / APatch optimization modules for all **Sony Xperia 1 V** vari
 ## Modules
 
 ### Xperia 1 V Infinity (`x1v-inf-core`) *(all Xperia 1 V)*
-- **Camera:** 48 mm (2×) lossless zoom (with `Photography Pro` fix), Xperia 1 VI AI Super-Res & AI-AE models, 1 VI OIS shutter curves, and tuned MFNR / Night Mode / natural HDR / ISP / video across all 3 rear lenses.
-- **Display:** Opt-in native 4K (`1644×3840`, 60/120 Hz) via **Settings → Display → Screen resolution** on stock Sony (stays at `1096×2560` until toggled; skipped automatically on LineageOS/AOSP which already exposes native 4K).
-- **Audio:** Wired 3.5 mm Hi-Fi DAC tuning and 24/32-bit 48 kHz output.
-- **System:** UFS WriteBooster + `kyber` I/O, CPU/WALT & TCP tuning, Wi-Fi debug logs off, security sysctls, and SELinux AVC cleanup.
+- **Camera:** 48 mm (2×) lossless zoom (with `Photography Pro` fix), Xperia 1 VI/1 VII AI Super-Res & OIS shutter curves, 1 VII Auto-HDR engine, hardware `CAC23` + directional `Demosaic36`, and highlight-safe LTM/Marble HDR + MFNR / Night Mode / ISP / video across all 3 rear lenses.
+- **Display:** Opt-in native 4K (`1644×3840`, 60/120 Hz) via **Settings → Display → Screen resolution** on stock Sony (stays at `1096×2560` until toggled; skipped automatically on LineageOS/AOSP which already exposes native 4K), plus 120 Hz SurfaceFlinger caching/latency/idle-refresh and Vulkan HWUI tuning.
+- **Audio:** Wired 3.5 mm fixed-rail Class-AB Hi-Fi DAC (`-4.5 dB` analog PGA staging) and 24/32-bit (up to 384 kHz) output.
+- **System:** UFS WriteBooster + `kyber` I/O, CPU/WALT & TCP tuning (8 MB/4 MB Wi-Fi BBR RRO + PMTU probing), Wi-Fi debug logs off, security sysctls, and SELinux AVC cleanup.
 
 ### Xperia 1 V Infinity 24G (`x1v-inf-ram24g`) *(24 GB RAM-modded Xperia 1 V only)*
-- Transparent Huge Pages, 6 GB `zstd` zram, VM/ART/LMK tuning, and compaction disabled for 24 GB memory.
+- Transparent Huge Pages (`defrag=never` + gentle background compaction), 6 GB `zstd` zram, VM/ART/LMK tuning, and app compaction disabled for 24 GB memory.
 
 ## Camera A/B
 

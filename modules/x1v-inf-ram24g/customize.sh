@@ -23,9 +23,10 @@ else
 fi 2>/dev/null
 
 drop() { rm -f "$1"; rmdir -p "${1%/*}" 2>/dev/null; return 0; }
+OLD="/data/adb/modules/x1v-inf-ram24g/system/vendor"
 guard() { # REL STOCK_SHA LABEL
 	if [ "$(sha256sum "$V/$1" 2>/dev/null | cut -d' ' -f1)" = "$2" ] ||
-	   { [ -z "$MNT" ] && cmp -s "$V/$1" "$SV/$1"; }; then
+	   { [ -z "$MNT" ] && { cmp -s "$V/$1" "$SV/$1" || { [ -f "$OLD/$1" ] && cmp -s "$V/$1" "$OLD/$1"; }; }; }; then
 		ui_print "- Verified /vendor/$1; enabled $3."
 		return 0
 	fi
@@ -46,8 +47,12 @@ if [ -r "$V/etc/fstab.zram" ] && grep -q 'zramsize=' "$V/etc/fstab.zram"; then
 	   ! grep -q 'zramsize=6442450944' "$SV/etc/fstab.zram"; then
 		drop "$SV/etc/fstab.zram"
 		ui_print "! Failed patching /vendor/etc/fstab.zram; keeping ROM zram size."
-	elif [ -n "$MNT" ] && cmp -s "$V/etc/fstab.zram" "$SV/etc/fstab.zram"; then
-		drop "$SV/etc/fstab.zram"
+	elif cmp -s "$V/etc/fstab.zram" "$SV/etc/fstab.zram"; then
+		if [ -z "$MNT" ] && [ -f "$OLD/etc/fstab.zram" ] && cmp -s "$SV/etc/fstab.zram" "$OLD/etc/fstab.zram"; then
+			ui_print "- Preserved patched /vendor/etc/fstab.zram (6 GiB zram; zstd pre-set before swapon_all)."
+		else
+			drop "$SV/etc/fstab.zram"
+		fi
 	else
 		ui_print "- Patched /vendor/etc/fstab.zram (6 GiB zram; zstd pre-set before swapon_all)."
 	fi

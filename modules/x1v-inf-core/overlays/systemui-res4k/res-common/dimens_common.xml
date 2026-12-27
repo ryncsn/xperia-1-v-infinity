@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AuthController multiplies this by mScaleFactor (curWidth / maxSupportedWidth):
+         with 4K unlocked, maxSupportedWidth=1644, so 1865px yields 1865px in 4K and 1243px in 1096p. -->
+    <dimen name="physical_fingerprint_sensor_center_screen_location_y">1865px</dimen>
+</resources>

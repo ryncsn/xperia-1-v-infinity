@@ -16,11 +16,11 @@ fi
 apply_24g_knobs() {
 	if [ -f /sys/kernel/mm/transparent_hugepage/enabled ]; then
 		w /sys/kernel/mm/transparent_hugepage/enabled always
-		w /sys/kernel/mm/transparent_hugepage/defrag madvise
+		w /sys/kernel/mm/transparent_hugepage/defrag never
 		w /sys/kernel/mm/transparent_hugepage/shmem_enabled within_size
 	fi
 	w /proc/sys/vm/min_free_kbytes 65536
-	w /proc/sys/vm/compaction_proactiveness 0
+	w /proc/sys/vm/compaction_proactiveness 15
 	w /proc/sys/vm/swappiness 60
 	w /proc/sys/vm/vfs_cache_pressure 50
 	# `override` pins the flag against GMS Phenotype syncs; `put` notifies the live

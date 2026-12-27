@@ -6,3 +6,4 @@ dalvik.vm.madvise.odexfile.size=268435456
 dalvik.vm.madvise.vdexfile.size=268435456
 ro.lmk.critical_available_threshold=10
 ro.vendor.qti.sys.fw.bg_apps_limit=160
+ro.kernel.watermark_scale_factor=50

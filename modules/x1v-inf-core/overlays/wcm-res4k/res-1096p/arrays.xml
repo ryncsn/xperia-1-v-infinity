@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Stock Sony 1096x2560 coil Y-center for DQ (Xperia 1 V, index 11) = 1368 px -->
+    <integer-array name="wc_position">
+        <item>1206</item>
+        <item>1206</item>
+        <item>1206</item>
+        <item>1231</item>
+        <item>1231</item>
+        <item>1632</item>
+        <item>1632</item>
+        <item>1306</item>
+        <item>1410</item>
+        <item>1386</item>
+        <item>1331</item>
+        <item>1368</item>
+        <item>1306</item>
+        <item>1331</item>
+    </integer-array>
+</resources>

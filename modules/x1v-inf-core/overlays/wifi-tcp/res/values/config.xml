@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Raise Wi-Fi BBR TCP autotuning ceilings from 2 MB/1 MB to 8 MB/4 MB without touching 5G NR (16 MB/8 MB). -->
+    <string name="config_wifi_tcp_buffers" translatable="false">524288,1048576,8388608,262144,524288,4194304</string>
+</resources>
